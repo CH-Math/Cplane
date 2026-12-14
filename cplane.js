@@ -40,6 +40,18 @@ let cplane = new function() {
     const arrowHeadMinPx = 0.7;       // below this no head is drawn
     const arrowHeadAnchorPx = 1.5;    // how far back the tangent is measured
 
+    /* Nullclines.
+     * The zero sets of each component are found on a grid with one cell per
+     * nullclineCellPx pixels, and get a small arrow every
+     * nullclineTickSpacingPx pixels along the curve, showing which way the
+     * flow crosses them.
+     */
+    const nullclineCellPx = 3;
+    const nullclineLineWidth = 2;
+    const nullclineTickSpacingPx = 40;
+    const nullclineTickPx = 13;      // full length of a tick, centred on the curve
+    const nullclineTickHeadPx = 5.5;
+
     /* The title in the top margin. It shrinks to fit the plot area and is
      * only condensed (fillText maxWidth) if shrinking alone is not enough.
      */
@@ -78,6 +90,7 @@ let cplane = new function() {
     let titleTxt = "mysys"; // title drawn above the phase portrait
     let xVarName = "x"; // names used for the axis labels
     let yVarName = "y";
+    let showNullclines = false;
     let f, fModerated; // vector field, and somewhat normalized vector field.
     let expressionOkay=false; // until we verify them
 
@@ -1985,6 +1998,338 @@ let cplane = new function() {
         }
     }
 
+    /*
+     * Nullclines
+     *
+     * The x-nullcline is where x' = 0 and the y-nullcline where y' = 0.
+     * Both are found by marching squares on one grid: f returns both
+     * components, so one evaluation per grid point serves both curves.
+     *
+     * A sign change along a grid edge is only a candidate. Across a pole
+     * such as 1/x the sign flips without a zero, and a naive interpolation
+     * draws a line along the pole. So every crossing is refined with a few
+     * steps of regula falsi (Illinois variant) along its edge, and kept only
+     * if the field really becomes small there. At a pole it grows instead.
+     *
+     * A zero without a sign change (x' = x^2 on x = 0) is not found. That is
+     * the price of looking for sign changes, and it is the same in PPlane.
+     *
+     * Each edge crossing is computed once and shared by the two cells on
+     * either side of the edge. Each crossing therefore has at most two
+     * neighbours, and the segments chain into polylines, which gives clean
+     * joins and lets the ticks be spaced by arc length.
+     */
+    function nullclineColors() {
+        return [Wong.orange, Wong.skyBlue];
+    }
+
+    // A zero of component `comp` on the segment from P to Q, where the
+    // component has values va at P and vb at Q, of opposite sign (in the
+    // sense of v > 0). Returns null if the sign change is not a zero.
+    function edgeZero(P, va, Q, vb, comp) {
+        const scale = Math.max(Math.abs(va), Math.abs(vb));
+        let a = 0, b = 1, fa = va, fb = vb;
+        let side = 0;
+        let pt = P, ft = va;
+        for (let iter = 0; iter < 10; iter++) {
+            let t = (a*fb - b*fa)/(fb - fa);
+            if (!(t >= 0 && t <= 1)) { t = 0.5*(a + b); }
+            pt = [P[0] + t*(Q[0] - P[0]), P[1] + t*(Q[1] - P[1])];
+            ft = f(pt)[comp];
+            if (!Number.isFinite(ft)) { return null; }
+            if (Math.abs(ft) <= 1e-9*scale) { break; }
+            if ((ft > 0) === (fb > 0)) {
+                b = t; fb = ft;
+                if (side === -1) { fa *= 0.5; }
+                side = -1;
+            } else {
+                a = t; fa = ft;
+                if (side === 1) { fb *= 0.5; }
+                side = 1;
+            }
+        }
+        // At a genuine zero this is many orders of magnitude below the
+        // corner values. At a pole or a jump it is not below them at all.
+        if (!(Math.abs(ft) <= 1e-3*scale)) { return null; }
+        return pt;
+    }
+
+    /* Returns, for each component, a list of polylines in plane
+     * coordinates, and a note for each component that vanishes on the
+     * whole grid (then every point is on the nullcline, and nothing is
+     * drawn).
+     */
+    function computeNullclines() {
+        const nx = Math.max(2, Math.round(width/nullclineCellPx));
+        const ny = Math.max(2, Math.round(height/nullclineCellPx));
+        const nPts = (nx + 1)*(ny + 1);
+        const gridIdx = function(k, l) { return l*(nx + 1) + k; };
+
+        // Grid points and field values.
+        let gx = new Float64Array(nPts);
+        let gy = new Float64Array(nPts);
+        let vals = [new Float64Array(nPts), new Float64Array(nPts)];
+        for (let l = 0; l <= ny; l++) {
+            for (let k = 0; k <= nx; k++) {
+                let n = gridIdx(k, l);
+                let p = pix2xy(k*(width - 1)/nx, l*(height - 1)/ny);
+                gx[n] = p[0];
+                gy[n] = p[1];
+                let v = f(p);
+                vals[0][n] = v[0];
+                vals[1][n] = v[1];
+            }
+        }
+
+        /* Edge numbering. Horizontal edges join (k,l) and (k+1,l), vertical
+         * edges join (k,l) and (k,l+1). */
+        const nH = nx*(ny + 1);
+        const nEdges = nH + (nx + 1)*ny;
+        const hEdge = function(k, l) { return l*nx + k; };
+        const vEdge = function(k, l) { return nH + l*(nx + 1) + k; };
+        const edgeEnds = function(e) {
+            if (e < nH) {
+                let k = e % nx, l = (e - k)/nx;
+                return [gridIdx(k, l), gridIdx(k + 1, l)];
+            }
+            let r = e - nH;
+            let k = r % (nx + 1), l = (r - k)/(nx + 1);
+            return [gridIdx(k, l), gridIdx(k, l + 1)];
+        };
+
+        let result = [];
+        for (let comp = 0; comp < 2; comp++) {
+            const v = vals[comp];
+
+            let allZero = true;
+            for (let n = 0; n < nPts; n++) {
+                if (v[n] !== 0) { allZero = false; break; }
+            }
+            if (allZero) {
+                result.push({ lines: [], vanishes: true });
+                continue;
+            }
+
+            // Crossings, computed on demand and kept per edge.
+            // status: 0 not looked at, 1 zero found, -1 no zero.
+            let status = new Int8Array(nEdges);
+            let cx = new Float64Array(nEdges);
+            let cy = new Float64Array(nEdges);
+            const crossing = function(e) {
+                if (status[e] === 0) {
+                    let [i, j] = edgeEnds(e);
+                    let p = edgeZero([gx[i], gy[i]], v[i], [gx[j], gy[j]], v[j], comp);
+                    if (p === null) {
+                        status[e] = -1;
+                    } else {
+                        status[e] = 1;
+                        cx[e] = p[0];
+                        cy[e] = p[1];
+                    }
+                }
+                return status[e] === 1;
+            };
+
+            // Each crossing has at most two neighbours: an edge lies in at
+            // most two cells and takes part in at most one segment in each.
+            let nb = new Int32Array(2*nEdges).fill(-1);
+            const link = function(e1, e2) {
+                if (!crossing(e1) || !crossing(e2)) { return; }
+                nb[2*e1 + (nb[2*e1] < 0 ? 0 : 1)] = e2;
+                nb[2*e2 + (nb[2*e2] < 0 ? 0 : 1)] = e1;
+            };
+
+            for (let l = 0; l < ny; l++) {
+                for (let k = 0; k < nx; k++) {
+                    // Corners clockwise on screen: a top left, b top right,
+                    // c bottom right, d bottom left.
+                    let ia = gridIdx(k, l), ib = gridIdx(k + 1, l);
+                    let ic = gridIdx(k + 1, l + 1), id = gridIdx(k, l + 1);
+                    let va = v[ia], vb = v[ib], vc = v[ic], vd = v[id];
+                    if (!(Number.isFinite(va) && Number.isFinite(vb)
+                            && Number.isFinite(vc) && Number.isFinite(vd))) {
+                        continue;
+                    }
+                    let sa = va > 0, sb = vb > 0, sc = vc > 0, sd = vd > 0;
+                    // Edges: top, right, bottom, left.
+                    let eT = hEdge(k, l), eR = vEdge(k + 1, l);
+                    let eB = hEdge(k, l + 1), eL = vEdge(k, l);
+                    let cut = [];
+                    if (sa !== sb) { cut.push(eT); }
+                    if (sb !== sc) { cut.push(eR); }
+                    if (sc !== sd) { cut.push(eB); }
+                    if (sd !== sa) { cut.push(eL); }
+
+                    if (cut.length === 2) {
+                        link(cut[0], cut[1]);
+                    } else if (cut.length === 4) {
+                        // Saddle cell: the sign at the centre decides which
+                        // pair of opposite corners is joined.
+                        let centre = f([0.5*(gx[ia] + gx[ic]), 0.5*(gy[ia] + gy[ic])])[comp];
+                        if ((centre > 0) === sa) {
+                            // a and c joined through the centre: cut off b and d.
+                            link(eT, eR);
+                            link(eB, eL);
+                        } else {
+                            link(eL, eT);
+                            link(eR, eB);
+                        }
+                    }
+                }
+            }
+
+            // Chain into polylines: first the open ones, from their ends,
+            // then what is left, which are closed curves.
+            let visited = new Uint8Array(nEdges);
+            let lines = [];
+            const walk = function(start) {
+                let path = [start];
+                visited[start] = 1;
+                let cur = start;
+                for (;;) {
+                    let n0 = nb[2*cur], n1 = nb[2*cur + 1];
+                    let next = (n0 >= 0 && !visited[n0]) ? n0
+                             : (n1 >= 0 && !visited[n1]) ? n1 : -1;
+                    if (next < 0) {
+                        if (path.length > 2 && (n0 === start || n1 === start)) {
+                            path.push(start);
+                        }
+                        break;
+                    }
+                    visited[next] = 1;
+                    path.push(next);
+                    cur = next;
+                }
+                return path.map(function(e) { return [cx[e], cy[e]]; });
+            };
+            for (let pass = 0; pass < 2; pass++) {
+                for (let e = 0; e < nEdges; e++) {
+                    if (visited[e] || nb[2*e] < 0) { continue; }
+                    let isEnd = nb[2*e + 1] < 0;
+                    if (pass === 0 && !isEnd) { continue; }
+                    lines.push(walk(e));
+                }
+            }
+            result.push({ lines: lines, vanishes: false });
+        }
+        return result;
+    }
+
+    /* A tick across the nullcline at p, pointing the way the field points.
+     * On the x-nullcline the field is vertical, on the y-nullcline
+     * horizontal, so the field itself gives the direction; using it rather
+     * than the axis keeps the tick honest where the crossing is not exact.
+     */
+    function drawNullclineTick(p) {
+        let v = f(p);
+        // Direction in pixels: the y axis points down on the canvas.
+        let dx = v[0]/pixWidth;
+        let dy = -v[1]/pixHeight;
+        let len = Math.hypot(dx, dy);
+        if (!(len > 0) || !Number.isFinite(len)) { return; }
+        dx /= len;
+        dy /= len;
+        let c = xy2pix(p[0], p[1]);
+        let half = 0.5*nullclineTickPx;
+        let tail = [c[0] - half*dx, c[1] - half*dy];
+        let tip = [c[0] + half*dx, c[1] + half*dy];
+        portrait.beginPath();
+        portrait.moveTo(tail[0], tail[1]);
+        portrait.lineTo(tip[0], tip[1]);
+        portrait.stroke();
+        drawTools.arrowHead_ij(tip, c, nullclineTickHeadPx);
+    }
+
+    function drawNullclines() {
+        const colors = nullclineColors();
+        const names = [xVarName, yVarName];
+        let found = computeNullclines();
+
+        portrait.save();
+        portrait.lineJoin = "round";
+        portrait.lineCap = "round";
+        for (let comp = 0; comp < 2; comp++) {
+            if (found[comp].vanishes) {
+                logTxt(names[comp] + "' vanishes on the whole window, "
+                    + "so every point is on its nullcline. It is not drawn.");
+                continue;
+            }
+            portrait.strokeStyle = colors[comp];
+            portrait.fillStyle = colors[comp];
+
+            portrait.lineWidth = nullclineLineWidth;
+            for (let line of found[comp].lines) {
+                if (line.length < 2) { continue; }
+                portrait.beginPath();
+                drawTools.moveTo_xy(line[0]);
+                for (let m = 1; m < line.length; m++) {
+                    drawTools.lineTo_xy(line[m]);
+                }
+                portrait.stroke();
+            }
+
+            // Ticks evenly spaced by arc length in pixels, at least one per
+            // curve, none at the ends where a curve leaves the window.
+            // Black, not the curve's colour: where a nullcline runs along the
+            // flow (x' = 0 on a vertical line, say) the tick lies on the
+            // curve and would vanish into it.
+            portrait.strokeStyle = Wong.black;
+            portrait.fillStyle = Wong.black;
+            portrait.lineWidth = 1.2;
+            for (let line of found[comp].lines) {
+                if (line.length < 2) { continue; }
+                let pix = line.map(function(p) { return xy2pix(p[0], p[1]); });
+                let cum = [0];
+                for (let m = 1; m < pix.length; m++) {
+                    cum.push(cum[m - 1] + Math.hypot(pix[m][0] - pix[m - 1][0],
+                        pix[m][1] - pix[m - 1][1]));
+                }
+                let total = cum[cum.length - 1];
+                if (!(total > 2*nullclineTickPx)) { continue; }
+                let nTicks = Math.max(1, Math.round(total/nullclineTickSpacingPx));
+                let m = 1;
+                for (let t = 0; t < nTicks; t++) {
+                    let s = (t + 0.5)*total/nTicks;
+                    while (m < cum.length - 1 && cum[m] < s) { m++; }
+                    let seg = cum[m] - cum[m - 1];
+                    let w = seg > 0 ? (s - cum[m - 1])/seg : 0;
+                    let p = [line[m - 1][0] + w*(line[m][0] - line[m - 1][0]),
+                             line[m - 1][1] + w*(line[m][1] - line[m - 1][1])];
+                    drawNullclineTick(p);
+                }
+            }
+        }
+        portrait.restore();
+    }
+
+    /* Which colour is which, in the bottom left corner below the y tick
+     * labels. Drawn in absolute canvas coordinates before drawCoords, like
+     * the axis names, so that the clip does not hide it.
+     */
+    function drawNullclineLegend() {
+        const colors = nullclineColors();
+        const names = [xVarName, yVarName];
+        const plotBottom = yOffset + height;
+        const swatch = 16;
+        portrait.save();
+        portrait.font = "12px Arial";
+        portrait.textAlign = "left";
+        portrait.textBaseline = "middle";
+        portrait.lineWidth = nullclineLineWidth;
+        for (let comp = 0; comp < 2; comp++) {
+            let y = plotBottom + 40 + 16*comp;
+            portrait.strokeStyle = colors[comp];
+            portrait.beginPath();
+            portrait.moveTo(6, y);
+            portrait.lineTo(6 + swatch, y);
+            portrait.stroke();
+            portrait.fillStyle = Wong.black;
+            portrait.fillText(names[comp] + "' = 0", 10 + swatch, y,
+                xOffset - 14 - swatch);
+        }
+        portrait.restore();
+    }
+
     function testEvalTime() {
         for (var i = 0; i < 100000; i++) {
             fModerated([xmin, ymin]);
@@ -2000,7 +2345,8 @@ let cplane = new function() {
             fExprTxt,
             gExprTxt,
             region,
-            titleTxtArg ) {
+            titleTxtArg,
+            options ) {
         xmin = region.xmin;
         xmax = region.xmax;
         ymin = region.ymin;
@@ -2013,6 +2359,7 @@ let cplane = new function() {
         if (titleTxt === "") { titleTxt = "mysys"; }
         xVarName = xVarTxt;
         yVarName = yVarTxt;
+        showNullclines = Boolean(options && options.nullclines);
 
         portraitElem = portraitElement;
         textOutElem = textOutElement;
@@ -2028,8 +2375,11 @@ let cplane = new function() {
         portrait.clearRect(0, 0, portraitElem.width, portraitElem.height);
         drawTitle();
         drawAxisNames();
+        if (showNullclines) { drawNullclineLegend(); }
         drawCoords();
         initialDrawing();
+        // Over the field, under anything the clicks add later.
+        if (showNullclines) { drawNullclines(); }
 
         // Draw orbits or search fixed points on click
         portraitElem.addEventListener("click", actOnClick, false);

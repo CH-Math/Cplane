@@ -108,6 +108,11 @@
                   <input type="radio" id="imlarge" name="imsize">
                   <label for="imlarge">large</label>
 
+                <h2>Display</h2>
+
+                  <input type="checkbox" id="nullclines" name="nullclines">
+                  <label for="nullclines">show nullclines</label>
+
                   <br><br><button type="submit">Go!</button>
             </form>
 
@@ -648,6 +653,10 @@
                         if (!(xmin<xmax) || !(ymin<ymax)) {
                             throw "There is a problem with the window definition.";
                         }
+                        // Written before init, so that notes init logs
+                        // (about the nullclines, say) are not overwritten.
+                        // If init throws, the catch below replaces it.
+                        write_out("Expressions validated.\n");
                         cplane.init(
                             portraitElem,
                             textOutElem,
@@ -657,10 +666,10 @@
                             expr1, 
                             expr2,
                             { "xmin": xmin, "xmax": xmax, "ymin": ymin, "ymax": ymax },
-                            form.elements.sysname.value
+                            form.elements.sysname.value,
+                            { "nullclines": form.elements.nullclines.checked }
                         );
                         formOK = true;
-                        write_out("Expressions validated.\n");
                     }
                     catch( err ) {
                         if (typeof err !== "string") {
@@ -675,6 +684,6 @@
             
         </div>
 
-        <footer>Last updated 2026-11-05 Christian Henriksen</footer>
+        <footer>Last updated 2026-12-14 Christian Henriksen</footer>
     </body>
 </html>

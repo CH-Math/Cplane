@@ -79,7 +79,7 @@ let cplane = new function() {
     let xVarName = "x"; // names used for the axis labels
     let yVarName = "y";
     let f, fModerated; // vector field, and somewhat normalized vector field.
-    let expressionsOkay=false; // until we verify them
+    let expressionOkay=false; // until we verify them
 
     /*
      * Parsing

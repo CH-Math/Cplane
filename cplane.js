@@ -51,6 +51,7 @@ let cplane = new function() {
     const nullclineTickSpacingPx = 40;
     const nullclineTickPx = 13;      // full length of a tick, centred on the curve
     const nullclineTickHeadPx = 5.5;
+    const nullclineTickTolPx = 0.25; // no tick this close to an equilibrium
 
     /* The title in the top margin. It shrinks to fit the plot area and is
      * only condensed (fillText maxWidth) if shrinking alone is not enough.
@@ -2281,16 +2282,27 @@ let cplane = new function() {
         return result;
     }
 
-    /* A tick across the nullcline at p, pointing the way the field points.
-     * On the x-nullcline the field is vertical, on the y-nullcline
-     * horizontal, so the field itself gives the direction; using it rather
-     * than the axis keeps the tick honest where the crossing is not exact.
+    /* A tick across the nullcline of component `comp` at p, showing which way
+     * the flow crosses. That component is zero there by definition, so the
+     * tick follows the other one alone: vertical on the x-nullcline,
+     * horizontal on the y-nullcline. What is left of `comp` itself is
+     * rounding, and must not be allowed to choose the direction.
+     *
+     * Where the other component vanishes too, the point is an equilibrium and
+     * nothing crosses, so there is no tick. "Vanishes" means closer to zero
+     * than nullclineTickTolPx pixels: p is only that close to the curve. This
+     * is what keeps a whole curve of equilibria free of ticks.
      */
-    function drawNullclineTick(p) {
-        let v = f(p);
+    function drawNullclineTick(p, comp) {
+        const other = 1 - comp;
+        const v = f(p)[other];
+        const change = Math.max(
+            Math.abs(f([p[0] + pixWidth, p[1]])[other] - v),
+            Math.abs(f([p[0], p[1] + pixHeight])[other] - v));
+        if (Math.abs(v) <= nullclineTickTolPx*change) { return; }
         // Direction in pixels: the y axis points down on the canvas.
-        let dx = v[0]/pixWidth;
-        let dy = -v[1]/pixHeight;
+        let dx = other === 0 ? v : 0;
+        let dy = other === 1 ? -v : 0;
         let len = Math.hypot(dx, dy);
         if (!(len > 0) || !Number.isFinite(len)) { return; }
         dx /= len;
@@ -2362,7 +2374,7 @@ let cplane = new function() {
                     let w = seg > 0 ? (s - cum[m - 1])/seg : 0;
                     let p = [line[m - 1][0] + w*(line[m][0] - line[m - 1][0]),
                              line[m - 1][1] + w*(line[m][1] - line[m - 1][1])];
-                    drawNullclineTick(p);
+                    drawNullclineTick(p, comp);
                 }
             }
         }

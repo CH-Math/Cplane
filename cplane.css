@@ -1,0 +1,255 @@
+/*
+ * Copyright (c) 2026 Christian Henriksen
+ *
+ * This file is part of Cplane.
+ *
+ * Cplane is free software: you can redistribute it and/or modify it under
+ * the terms of the GNU General Public License as published by the Free
+ * Software Foundation, either version 3 of the License, or (at your option)
+ * any later version.
+ *
+ * Cplane is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the GNU General Public License for more
+ * details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with Cplane. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+:root {
+    color-scheme: light;
+    --burgundy: #522;
+    --accent: #a01f2f;
+    --page: #f7f2f2;
+    --line: #dfd3d3;
+    --ink: #241a1a;
+    --muted: #6b5a5a;
+    --math: "STIX Two Text", "Cambria", "Times New Roman", serif;
+    --code: ui-monospace, "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+}
+
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    background: var(--page);
+    color: var(--ink);
+    font: 15px/1.45 system-ui, "Segoe UI", Arial, sans-serif;
+}
+
+/* Header and footer */
+
+header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 18px;
+    padding: 6px 20px;
+    background: var(--burgundy);
+    color: #ecdcdc;
+}
+
+header h1 {
+    margin: 0;
+    padding-right: 24px;
+    background: url("hearts3.png") no-repeat right center;
+    color: #fff;
+    font: 600 23px/1.4 "Century Gothic", "URW Gothic L", "Avant Garde", Futura, sans-serif;
+}
+
+header p { margin: 0; }
+
+footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 20px;
+    padding: 0 20px 10px;
+    color: var(--muted);
+    font-size: 13px;
+}
+
+/* Layout: controls to the left, the plot to the right. The plot comes right
+ * after the system in the document, so on a narrow page it stays next to it.
+ */
+
+form {
+    display: grid;
+    grid-template-columns: 340px minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    grid-template-areas: "system plot" "side plot";
+    gap: 12px;
+    padding: 12px 20px;
+}
+
+.system { grid-area: system; }
+.plot   { grid-area: plot; align-self: start; }
+.side   { grid-area: side; display: grid; gap: 12px; align-content: start; }
+
+.card {
+    min-width: 0;
+    padding: 12px 16px;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+
+h2, summary {
+    margin: 0 0 8px;
+    font-size: 16px;
+    font-weight: 600;
+}
+
+h3 {
+    margin: 14px 0 6px;
+    color: var(--muted);
+    font-size: 14px;
+    font-weight: 600;
+}
+
+/* Fields */
+
+input, select, button, textarea { font: inherit; color: inherit; }
+
+input:not([type]), input[type=text], select, textarea {
+    width: 100%;
+    min-width: 0;
+    padding: 4px 8px;
+    background: #fff;
+    border: 1px solid #a89898;
+    border-radius: 5px;
+}
+
+input[type=checkbox], input[type=radio] {
+    margin: 0 4px 0 0;
+    accent-color: var(--accent);
+}
+
+::placeholder { color: var(--muted); opacity: 1; }
+
+:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+.equations {
+    display: grid;
+    grid-template-columns: 56px 24px 1fr;
+    gap: 6px 8px;
+    align-items: center;
+}
+
+.equations .name, var {
+    font-family: var(--math);
+    font-size: 18px;
+    font-style: italic;
+}
+
+.equations .name { padding-block: 1px; text-align: right; }
+.equations .expr { font-family: var(--code); }
+
+.ranges {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 6px 10px;
+    align-items: center;
+    text-align: center;
+}
+
+.ranges input { font-family: var(--code); }
+
+/* Buttons */
+
+button {
+    padding: 4px 12px;
+    background: #fff;
+    border: 1px solid #a89898;
+    border-radius: 5px;
+    cursor: pointer;
+}
+
+button:hover { background: #f8eaea; }
+
+.go {
+    padding: 7px 30px;
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    font-weight: 600;
+}
+
+.go:hover { background: #821725; }
+
+.gorow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 18px;
+    margin-top: 16px;
+}
+
+.buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 8px 0;
+}
+
+/* The boxes under the system */
+
+summary { margin: 0; cursor: pointer; }
+details[open] > summary { margin-bottom: 8px; }
+details p, details ol { margin: 8px 0 0; }
+details ol { padding-left: 20px; }
+
+.sizes { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+
+#textout {
+    display: block;
+    resize: vertical;
+    font-size: 14px;
+}
+
+#textout.error {
+    border-color: #b3261e;
+    background: #fdf0ef;
+    color: #8c1d18;
+}
+
+/* The plot */
+
+.hint {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 22px;
+    margin: 0 0 4px;
+    color: var(--muted);
+    font-size: 14px;
+}
+
+kbd {
+    padding: 1px 6px;
+    background: var(--page);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    color: var(--ink);
+    font: inherit;
+    font-size: 13px;
+}
+
+/* A fixed image size may be wider than the page; then the plot scrolls. */
+#plotarea { overflow-x: auto; }
+
+/* cplane.js sets the width, the height follows. */
+#portrait { display: block; height: auto; margin: 0 auto; cursor: crosshair; }
+#portrait.fit { max-width: 100%; }
+#portrait.stale { opacity: 0.25; pointer-events: none; }
+
+@media (max-width: 820px) {
+    form {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: none;
+        grid-template-areas: "system" "plot" "side";
+        padding: 10px;
+    }
+}

@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2026 Christian Henriksen
- * Last updated 2026-11-04
+ * Last updated 2026-12-26
  *
  * This file is part of Cplane.
  *
@@ -79,10 +79,33 @@ let cplane = new function() {
         "vermillion": "rgb(213, 94, 0)",
         "reddishPurple": "rgb(204, 121, 167)"
     };
+
+    /* What each part of the picture looks like. The field, the grid and the
+     * frame are background and stay grey, so that the coloured curves -- the
+     * ones the user asked for -- stand out against them.
+     */
+    const fieldColor = "rgb(150, 150, 158)";
+    const minorGridColor = "rgb(246, 242, 242)";
+    const majorGridColor = "rgb(232, 224, 224)";
+    const frameColor = "rgb(120, 110, 110)";
+    const orbitLineWidth = 2.25;
+    const manifoldLineWidth = 2.25;
+    const cycleLineWidth = 7;       // shows on both sides of an orbit on top
+    const nullclineDash = [8, 5];   // dashed: never mistaken for an orbit
+    const markerHaloPx = 1.5;       // white rim around a marked point
+    const plotFont = "Arial, Helvetica, sans-serif";
+    const maxPixelRatio = 3;        // more only costs memory
     
     /* "module" level variables */
     let xmin, xmax, ymin, ymax; // region in the plane
-    let width, height;  // width and height of image in pixels
+    /* Everything below counts in logical pixels (CSS pixels). The canvas may
+     * hold more physical pixels than that, and may be shown smaller; init and
+     * eventToPlot are the only places that need to know. The solvers measure
+     * steps and tolerances in logical pixels, so the result does not depend
+     * on the screen.
+     */
+    let canvasWidth, canvasHeight; // the whole canvas, margins included
+    let width, height;  // width and height of the plot area
     let pixWidth, pixHeight; // width and height of a pixel
     let portraitElem; // canvas element
     let portrait; // canvas context
@@ -955,13 +978,31 @@ let cplane = new function() {
     };
 
 
+    /* Where in the plot area a mouse event happened, in the pixel coordinates
+     * pix2xy takes. The canvas may be shown at another size than it was drawn.
+     */
+    function eventToPlot(e) {
+        let bound = portraitElem.getBoundingClientRect();
+        return [(e.clientX - bound.left) * canvasWidth / bound.width - xOffset,
+                (e.clientY - bound.top) * canvasHeight / bound.height - yOffset];
+    }
+
+
     let drawTools={ // name space for drawing tools
+        // A filled dot in the current fill colour, with a white rim that
+        // separates it from the curves running through it.
         "circle_xy": function(vec_xy, rad) {
             let vec_ij = xy2pix( vec_xy[0], vec_xy[1] );
+            portrait.save();
+            portrait.beginPath();
+            portrait.arc(vec_ij[0], vec_ij[1], rad + markerHaloPx,
+                0, 2*Math.PI, false);
+            portrait.fillStyle = "white";
+            portrait.fill();
+            portrait.restore();
             portrait.beginPath();
             portrait.arc(vec_ij[0], vec_ij[1], rad, 0, 2*Math.PI, false);
             portrait.fill();
-            portrait.stroke();
         },
 
         // An unfilled circle, for marking something that is not a point.
@@ -1116,11 +1157,37 @@ let cplane = new function() {
      them. What does is looking for a second zero (see zeroSetKind).
      */
     const equilibriumTolPx = 0.1;
+    // The second, tighter pass that settles the final position.
+    const refinedTolPx = 1e-3*equilibriumTolPx;
+
+    /* A search that strays further than this from the window, in window widths
+     * and heights, is given up. Where the field merely decays, as for x' = 1/x,
+     * Newton's method runs off towards infinity until the field is small enough
+     * to pass for zero. The limit is generous because a sound search may
+     * overshoot the window and come back.
+     */
+    const searchReach = 10;
+
+    function strayedFromWindow([x, y]) {
+        const reachX = searchReach*(xmax - xmin);
+        const reachY = searchReach*(ymax - ymin);
+        return x < xmin - reachX || x > xmax + reachX
+            || y < ymin - reachY || y > ymax + reachY;
+    }
 
     // The position is only worth as many digits as the tolerance supports.
     function significantDigits() {
         let d = Math.ceil(Math.log10((xmax - xmin)/(equilibriumTolPx*pixWidth)));
         return Math.max(2, Math.min(6, d));
+    }
+
+    /* A coordinate as text. Digits below the tolerance of the search are
+     * rounding, so a coordinate that small is zero as far as we can tell:
+     * print 0.000 and not -1.336e-51.
+     */
+    function coordinateText(value, pixSize) {
+        if (Math.abs(value) < refinedTolPx*pixSize) { value = 0; }
+        return value.toPrecision(significantDigits());
     }
 
     // A direction that the (singular) Jacobian maps to zero, found as the
@@ -1261,11 +1328,9 @@ let cplane = new function() {
     function searchEquilibrium(e) {
         // Search and classify equilibrium
         // First search
-        let bound = portraitElem.getBoundingClientRect();
-        let pos = pix2xy( e.clientX -bound.left - xOffset,
-            e.clientY - bound.top - yOffset);
+        let pos = pix2xy( ...eventToPlot(e) );
         let Df = mat22.jacobiMat(f);
-        let equi = mat22.newtonSolve(f, Df, pos);
+        let equi = mat22.newtonSolve(f, Df, pos, undefined, strayedFromWindow);
 
         if (equi === null) {
             // No word from the search is not the same as no answer. Say so.
@@ -1282,7 +1347,7 @@ let cplane = new function() {
         // point itself. If the refinement does not succeed we keep the first
         // answer, which is already within tolerance.
         let refined = mat22.newtonSolve(f, Df, equi,
-            1e-3*equilibriumTolPx*pixWidth);
+            refinedTolPx*pixWidth);
         if (refined !== null) { equi = refined; }
 
         let DfAtEqui = Df(equi);
@@ -1330,9 +1395,9 @@ let cplane = new function() {
         let equiInfo = mat22.classifyEquilibrium(DfAtEqui);
 
         logTxt("\nFound equilibrium point at " 
-            + "(" + equi[0].toPrecision(significantDigits()).toString()
+            + "(" + coordinateText(equi[0], pixWidth)
             + ", "
-            + equi[1].toPrecision(significantDigits()).toString() + ").");
+            + coordinateText(equi[1], pixHeight) + ").");
 
         if (zeroSet.nonLinear) {
             // The Jacobian is not zero, but it describes the field only in a
@@ -1358,9 +1423,7 @@ let cplane = new function() {
                 logTxt("It's a saddle.")
                 portrait.strokeStyle=Wong.bluishGreen;
                 portrait.fillStyle=Wong.bluishGreen;
-                drawTools.circle_xy( equi, 2 );
-
-                portrait.lineWidth=1.5;
+                portrait.lineWidth = manifoldLineWidth;
 
                 // Stable manifold
                 let displacement =  mat22.scalarMul(0.1*pixWidth, equiInfo.stableDir);
@@ -1390,6 +1453,8 @@ let cplane = new function() {
                 );
 
                 portrait.lineWidth=1;
+                // last, so that the manifolds do not cover it
+                drawTools.circle_xy( equi, 5 );
 
                 break;
 
@@ -1398,7 +1463,7 @@ let cplane = new function() {
 
                 portrait.strokeStyle = Wong.bluishGreen;
                 portrait.fillStyle = Wong.bluishGreen;
-                portrait.lineWidth=1.5;
+                portrait.lineWidth = manifoldLineWidth;
 
                 // We draw the stable or unstable manifold
                 // (and ignore the center one)
@@ -1419,7 +1484,7 @@ let cplane = new function() {
                 portrait.lineWidth=1;
                 portrait.strokeStyle = Wong.vermillion;
                 portrait.fillStyle = Wong.vermillion;
-                drawTools.circle_xy( equi, 3 );
+                drawTools.circle_xy( equi, 5 );
 
                 break;
 
@@ -1427,10 +1492,10 @@ let cplane = new function() {
                 logTxt("It's (close to being) non-hyperbolic.");
                 portrait.strokeStyle = Wong.black;
                 portrait.fillStyle = Wong.black;
-                drawTools.circle_xy( equi, 4 );
+                drawTools.circle_xy( equi, 6 );
                 portrait.strokeStyle = Wong.skyBlue;
                 portrait.fillStyle = Wong.skyBlue;
-                drawTools.circle_xy( equi, 2 );
+                drawTools.circle_xy( equi, 2.5 );
 
                 break;
 
@@ -1442,7 +1507,7 @@ let cplane = new function() {
                 }
                 portrait.strokeStyle = Wong.reddishPurple;
                 portrait.fillStyle= Wong.reddishPurple;
-                drawTools.circle_xy( equi, 3 );
+                drawTools.circle_xy( equi, 5 );
 
                 break;
 
@@ -1450,7 +1515,7 @@ let cplane = new function() {
                 logTxt("It's a focus or center.");
                 portrait.strokeStyle = Wong.reddishPurple;
                 portrait.fillStyle= Wong.reddishPurple;
-                drawTools.circle_xy( equi, 3 );
+                drawTools.circle_xy( equi, 5 );
 
                 break;
 
@@ -1463,7 +1528,7 @@ let cplane = new function() {
                 }
                 portrait.strokeStyle=Wong.black;
                 portrait.fillStyle=Wong.black;
-                drawTools.circle_xy( equi, 3 );
+                drawTools.circle_xy( equi, 5 );
         }
 
     }
@@ -1471,9 +1536,7 @@ let cplane = new function() {
     function searchCycle(e) {
         // We look for a close return 
         // initial position
-        let bound = portraitElem.getBoundingClientRect();
-        let startPos = pix2xy( e.clientX -bound.left - xOffset,
-            e.clientY - bound.top - yOffset);
+        let startPos = pix2xy( ...eventToPlot(e) );
         let pos = startPos; 
         let t = 0.0;
         let maxT = 10 * width;
@@ -1600,7 +1663,7 @@ let cplane = new function() {
 
         // The diameter is not too small.
         // We probably found a cycle!
-        portrait.lineWidth=3;
+        portrait.lineWidth = cycleLineWidth;
         portrait.fillStyle = Wong.reddishPurple;
         portrait.strokeStyle = Wong.reddishPurple; 
 
@@ -1614,12 +1677,9 @@ let cplane = new function() {
     } 
 
     function integrateOnClick(e) {
-        let borderX=1;
-        let borderY=1;
         portrait.strokeStyle = Wong.blue;
-        let bound = portraitElem.getBoundingClientRect();
-        let pos = pix2xy( e.clientX -bound.left - borderX - xOffset,
-            e.clientY - bound.top - borderY - yOffset);
+        portrait.lineWidth = orbitLineWidth;
+        let pos = pix2xy( ...eventToPlot(e) );
         drawTools.integrate(pos, 5*width, 1);
         drawTools.integrate(pos, 5*width, -1);
     }
@@ -1777,7 +1837,7 @@ let cplane = new function() {
         portrait.textAlign = "center";
         portrait.textBaseline = "middle";
         portrait.fillStyle = Wong.black;
-        portrait.font = "bold " + titleFontPx + "px Arial";
+        portrait.font = "bold " + titleFontPx + "px " + plotFont;
 
         // Prefer a smaller font over squashed letters.
         const available = width;
@@ -1785,7 +1845,7 @@ let cplane = new function() {
         if (measured > available && measured > 0) {
             let fontPx = Math.max(titleFontMinPx,
                 Math.floor(titleFontPx * available / measured));
-            portrait.font = "bold " + fontPx + "px Arial";
+            portrait.font = "bold " + fontPx + "px " + plotFont;
         }
         // maxWidth is the guarantee: the title can never leave the plot area.
         portrait.fillText(titleTxt, xOffset + width / 2, yOffset / 2, available);
@@ -1802,7 +1862,7 @@ let cplane = new function() {
         const plotBottom = yOffset + height;
         portrait.save();
         portrait.fillStyle = Wong.black;
-        portrait.font = "italic " + axisFontPx + "px Arial";
+        portrait.font = "italic " + axisFontPx + "px " + plotFont;
         portrait.textAlign = "center";
         portrait.textBaseline = "middle";
 
@@ -1865,7 +1925,7 @@ let cplane = new function() {
         // We draw labels
         portrait.translate(0, yOffset)
 
-        portrait.font = "12px Arial"; 
+        portrait.font = "12px " + plotFont; 
         portrait.textAlign = "right"
         for (y of yMajorTics) {
             let pixpos = xy2pix(0, y);
@@ -1895,7 +1955,7 @@ let cplane = new function() {
         // then we draw them
         // minor tics
         portrait.lineWidth=1;
-        portrait.strokeStyle = "#fee" // #eef";
+        portrait.strokeStyle = minorGridColor;
         for (x of xMinorTics) {
             portrait.beginPath();
             drawTools.moveTo_xy([x, ymin]);
@@ -1911,7 +1971,7 @@ let cplane = new function() {
 
         // major tics
         portrait.lineWidth=2;
-        portrait.strokeStyle = "#fdd"; //"#ddf";
+        portrait.strokeStyle = majorGridColor;
         for (y of yMajorTics) {
             portrait.beginPath();
             drawTools.moveTo_xy([xmin, y]);
@@ -1925,8 +1985,14 @@ let cplane = new function() {
             portrait.stroke();
         } 
 
+        // A frame around the plot area, on top of the grid
+        portrait.lineWidth=1;
+        portrait.strokeStyle = frameColor;
+        portrait.strokeRect(-0.5, -0.5, width + 1, height + 1);
+
         // Finally we clip to protect the labels
         // We are working in a translated coordinate system
+        portrait.beginPath();
         portrait.rect(0, 0, width, height);
         portrait.clip()
 
@@ -1973,8 +2039,8 @@ let cplane = new function() {
     function initialDrawing() {
         // Draw vector
         // Colors
-        portrait.strokeStyle = Wong.vermillion;
-        portrait.fillStyle = Wong.vermillion;
+        portrait.strokeStyle = fieldColor;
+        portrait.fillStyle = fieldColor;
         portrait.lineWidth = 1;
         // Draw vectors on a grid
         let iStep = width / (initialGridPtsX+1) 
@@ -2247,7 +2313,6 @@ let cplane = new function() {
 
         portrait.save();
         portrait.lineJoin = "round";
-        portrait.lineCap = "round";
         for (let comp = 0; comp < 2; comp++) {
             if (found[comp].vanishes) {
                 logTxt(names[comp] + "' vanishes on the whole window, "
@@ -2258,6 +2323,7 @@ let cplane = new function() {
             portrait.fillStyle = colors[comp];
 
             portrait.lineWidth = nullclineLineWidth;
+            portrait.setLineDash(nullclineDash);
             for (let line of found[comp].lines) {
                 if (line.length < 2) { continue; }
                 portrait.beginPath();
@@ -2276,6 +2342,7 @@ let cplane = new function() {
             portrait.strokeStyle = Wong.black;
             portrait.fillStyle = Wong.black;
             portrait.lineWidth = 1.2;
+            portrait.setLineDash([]);
             for (let line of found[comp].lines) {
                 if (line.length < 2) { continue; }
                 let pix = line.map(function(p) { return xy2pix(p[0], p[1]); });
@@ -2310,12 +2377,13 @@ let cplane = new function() {
         const colors = nullclineColors();
         const names = [xVarName, yVarName];
         const plotBottom = yOffset + height;
-        const swatch = 16;
+        const swatch = 21;   // two dashes and the gap between them
         portrait.save();
-        portrait.font = "12px Arial";
+        portrait.font = "12px " + plotFont;
         portrait.textAlign = "left";
         portrait.textBaseline = "middle";
         portrait.lineWidth = nullclineLineWidth;
+        portrait.setLineDash(nullclineDash);
         for (let comp = 0; comp < 2; comp++) {
             let y = plotBottom + 40 + 16*comp;
             portrait.strokeStyle = colors[comp];
@@ -2363,7 +2431,12 @@ let cplane = new function() {
 
         portraitElem = portraitElement;
         textOutElem = textOutElement;
-        height = portraitElem.height-yOffset-bottomMargin;
+        // options.size is the size of the canvas in logical pixels. Without it
+        // the canvas is taken as it stands, one logical pixel per pixel.
+        const size = options && options.size;
+        canvasWidth = size ? size.width : portraitElem.width;
+        canvasHeight = size ? size.height : portraitElem.height;
+        height = canvasHeight-yOffset-bottomMargin;
         width = height; // square plot: the aspect is right for a square window.
                         // The right margin gets whatever is left over.
         pixWidth =(xmax - xmin) / width;
@@ -2372,7 +2445,18 @@ let cplane = new function() {
 
         initDynSys(xVarTxt, yVarTxt, params, fExprTxt, gExprTxt); 
 
-        portrait.clearRect(0, 0, portraitElem.width, portraitElem.height);
+        // One canvas pixel per physical pixel, so that the lines are sharp on
+        // dense screens too. Assigning the width also clears the canvas and
+        // resets the context, including the clip from the previous drawing.
+        const ratio = size
+            ? Math.min(maxPixelRatio, Math.max(1, window.devicePixelRatio || 1))
+            : 1;
+        portraitElem.width = Math.round(canvasWidth*ratio);
+        portraitElem.height = Math.round(canvasHeight*ratio);
+        if (size) { portraitElem.style.width = canvasWidth + "px"; }
+        portrait.scale(portraitElem.width/canvasWidth,
+            portraitElem.height/canvasHeight);
+        portrait.lineJoin = "round";
         drawTitle();
         drawAxisNames();
         if (showNullclines) { drawNullclineLegend(); }

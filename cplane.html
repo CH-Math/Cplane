@@ -17,119 +17,147 @@
     You should have received a copy of the GNU General Public License along
     with Cplane. If not, see <https://www.gnu.org/licenses/>.
 -->
-<html>
+<html lang="en">
     <head>
         <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>Cplane</title>
-        <link rel="stylesheet" href="style01617_bright.css">
+        <link rel="stylesheet" href="cplane.css">
+        <script src="cplane.js"></script>
     </head>
     <body>
         <header>
-            <table id="headertable">
-                <tr><td>01617</td><td>Coding: Christian Henriksen</td></tr>
-                <tr><td>Introduction to Dynamical Systems</td><td>Style advice: Mipsi</td></tr>
-            </table>
-            <script src="cplane.js"></script>
+            <h1>Cplane</h1>
+            <p>01617 Introduction to Dynamical Systems</p>
         </header>
 
-        <div class="inbody">
+        <main>
+            <form autocomplete="off">
 
-            <h1>Cplane</h1>
-            <p>Cplane is inspired by PPlane, but written from scratch to
-            be light weight and run in the browser.
+                <section class="card system" aria-labelledby="systemhead">
+                    <h2 id="systemhead">System</h2>
+                    <div class="equations">
+                        <input class="name" type="text" name="var1" value="x"
+                            aria-label="First variable">
+                        <span>&prime; =</span>
+                        <input class="expr" type="text" name="expr1" value="-y+a*x-x^3"
+                            spellcheck="false" aria-label="Derivative of the first variable">
 
-            <p>It can detect and classify equilibria, and search for cycles.
+                        <input class="name" type="text" name="var2" value="y"
+                            aria-label="Second variable">
+                        <span>&prime; =</span>
+                        <input class="expr" type="text" name="expr2" value="x-4*x*y"
+                            spellcheck="false" aria-label="Derivative of the second variable">
+                    </div>
 
-            <ol>
-                <li>Enter the system equations (you can change the variable names).</li>
-                <li>Define the region in the plane you'll be looking at.</li>
-                <li>Press Go!</li>
-                <li>Click on the phaseportrait to draw (a part of) an orbit.</li>
-                <li>Shift-click to search for an (isolated) equilibrium.</li>
-                <li>Ctrl-click to search for a cycle (works best if the cycle
-                    is contained in the window, and the period is not too long).</li>
-            </ol>
-            <form>
-                <h2>System</h2>
-                <input style="text-align:right;" type="text" name="var1" size=3 value="x">
-                '=
-                <input type="text" name="expr1" value="-y+a*x-x^3">
-                <br>
-                <input style="text-align:right;" type="text" name="var2" size=3 value="y">
-                '=
-                <input type="text" name="expr2" value="x-4*x*y"><br>
-                where<br>
-                <input style="text-align:right;" type="text" name="param" size=3 value="a">
-                =
-                <input type="text" name="paramval" value="0.5">,
-                <input style="text-align:right;" type="text" name="param2" size=3 value="">
-                =
-                <input type="text" name="paramval2" value=""><br>
+                    <h3>Parameters</h3>
+                    <div class="equations">
+                        <input class="name" type="text" name="param" value="a"
+                            aria-label="First parameter">
+                        <span>=</span>
+                        <input class="expr" type="text" name="paramval" value="0.5"
+                            spellcheck="false" aria-label="Value of the first parameter">
 
+                        <input class="name" type="text" name="param2" value=""
+                            aria-label="Second parameter (optional)">
+                        <span>=</span>
+                        <input class="expr" type="text" name="paramval2" value=""
+                            spellcheck="false" placeholder="optional"
+                            aria-label="Value of the second parameter">
+                    </div>
 
-                <h2>Window</h2>
+                    <h3>Window</h3>
+                    <div class="ranges">
+                        <input name="xmin" value="-2" aria-label="Horizontal minimum">
+                        <span>&le; <var id="range1name">x</var> &le;</span>
+                        <input name="xmax" value="2" aria-label="Horizontal maximum">
 
-                <input name="xmin" size=5 value="-2">
-                &le; <span id="range1name">x</span> &le;
-                <input name="xmax" size=5 value="2"> <br>
+                        <input name="ymin" value="-2" aria-label="Vertical minimum">
+                        <span>&le; <var id="range2name">y</var> &le;</span>
+                        <input name="ymax" value="2" aria-label="Vertical maximum">
+                    </div>
 
-                <input name="ymin" size=5 value="-2">
-                &le; <span id="range2name">y</span> &le;
-                <input name="ymax" size=5 value="2"> <br>
+                    <div class="gorow">
+                        <button type="submit" class="go">Go!</button>
+                        <span>
+                            <input type="checkbox" id="nullclines" name="nullclines">
+                            <label for="nullclines">show nullclines</label>
+                        </span>
+                    </div>
+                </section>
 
-                <h2>Load/Save System</h2>
+                <section class="card plot" aria-label="Phase portrait">
+                    <p class="hint">
+                        <span><kbd>click</kbd> orbit</span>
+                        <span><kbd>shift</kbd>+<kbd>click</kbd> equilibrium</span>
+                        <span><kbd>ctrl</kbd>+<kbd>click</kbd> cycle</span>
+                    </p>
+                    <div id="plotarea">
+                        <canvas id="portrait" width="600" height="600"
+                            aria-label="Phase portrait of the system"></canvas>
+                    </div>
+                </section>
 
-                <input style="text-align:left;" type="text" name="sysname" size=16 value="mysys">
-                <button type="button" id="load">load</button>
-                <button type="button" id="save">save</button>
-                <button type="button" id="delete">delete</button>
-                <br>
+                <div class="side">
+                    <section class="card">
+                        <h2><label for="textout">Output</label></h2>
+                        <textarea id="textout" rows="6" readonly></textarea>
+                    </section>
 
-                <select id="savedlist">
-                    <option value="">(saved systems)</option>
-                </select>
+                    <details class="card">
+                        <summary>Load and save</summary>
+                        <label for="sysname">Name (also the title of the plot)</label>
+                        <input type="text" id="sysname" name="sysname" value="mysys">
+                        <div class="buttons">
+                            <button type="button" id="load">load</button>
+                            <button type="button" id="save">save</button>
+                            <button type="button" id="delete">delete</button>
+                        </div>
+                        <select id="savedlist" aria-label="Saved systems">
+                            <option value="">(saved systems)</option>
+                        </select>
+                        <div class="buttons">
+                            <button type="button" id="exportone">export this system</button>
+                            <button type="button" id="exportall">export all</button>
+                            <button type="button" id="importbtn">import file</button>
+                        </div>
+                        <input type="file" id="importfile" accept=".json,application/json"
+                            hidden>
+                    </details>
 
-                <br>
-                <button type="button" id="exportone">export this system</button>
-                <button type="button" id="exportall">export all</button>
-                <button type="button" id="importbtn">import file</button>
-                <input type="file" id="importfile" accept=".json,application/json"
-                    style="display:none">
+                    <details class="card">
+                        <summary>Image size</summary>
+                        <div class="sizes">
+                            <span><input type="radio" id="imfit" name="imsize" value="fit" checked>
+                            <label for="imfit">fit the window</label></span>
+                            <span><input type="radio" id="imsmall" name="imsize" value="small">
+                            <label for="imsmall">small</label></span>
+                            <span><input type="radio" id="immedium" name="imsize" value="medium">
+                            <label for="immedium">medium</label></span>
+                            <span><input type="radio" id="imlarge" name="imsize" value="large">
+                            <label for="imlarge">large</label></span>
+                        </div>
+                        <p>Takes effect at the next Go!</p>
+                    </details>
 
-
-                <h2>Image size</h2>
-
-                  <input type="radio" id="imsmall" name="imsize" checked>
-                  <label for="imsmall">small</label>
-
-                  <input type="radio" id="immedium" name="imsize">
-                  <label for="immedium">medium</label>
-
-                  <input type="radio" id="imlarge" name="imsize">
-                  <label for="imlarge">large</label>
-
-                <h2>Display</h2>
-
-                  <input type="checkbox" id="nullclines" name="nullclines">
-                  <label for="nullclines">show nullclines</label>
-
-                  <br><br><button type="submit">Go!</button>
+                    <details class="card">
+                        <summary>How to use Cplane</summary>
+                        <ol>
+                            <li>Enter the system equations (you can change the variable names).</li>
+                            <li>Define the region in the plane you'll be looking at.</li>
+                            <li>Press Go!</li>
+                            <li>Click on the phase portrait to draw (a part of) an orbit.</li>
+                            <li>Shift-click to search for an (isolated) equilibrium.</li>
+                            <li>Ctrl-click to search for a cycle (works best if the cycle
+                                is contained in the window, and the period is not too long).</li>
+                        </ol>
+                        <p>Cplane is inspired by PPlane, but written from scratch to
+                        be light weight and run in the browser. It can detect and
+                        classify equilibria, and search for cycles.</p>
+                    </details>
+                </div>
             </form>
 
-            <h2>Output</h2>
-            <p>
-                <div>
-                    <textarea id="textout" readonly
-                        style="overflow:scroll; height:100px; width:600px;"></textarea>
-                </div>
-            </p>
-
-            <h2>Phase portrait</h2> 
-            <p>
-                <canvas id="portrait" width="600" height="600"
-                    style="border: 1px solid #000">
-                </canvas>
-            </p>
             <script>
 
                 var formOK = false;
@@ -366,6 +394,7 @@
                  */
                 function write_out(text) {
                     let out = document.getElementById("textout");
+                    out.classList.remove("error");
                     out.value = String(text);
                     out.scrollTop = out.scrollHeight;
                 }
@@ -586,12 +615,37 @@
                 refresh_saved_list();
 
 
+                /* The size of the canvas in CSS pixels. The height is always 36
+                 * less than the width, which makes the plot area square; see
+                 * the margins in cplane.js.
+                 */
+                const IMAGE_WIDTHS = { "small": 672, "medium": 872, "large": 1272 };
+
+                function image_size(choice) {
+                    let width = IMAGE_WIDTHS[choice];
+                    if (width === undefined) {
+                        // "fit": as large as the window allows without scrolling
+                        let area = document.getElementById("plotarea");
+                        let top = area.getBoundingClientRect().top + window.scrollY;
+                        // Stacked under the form the plot is scrolled to anyway,
+                        // so there it may use the height of the whole window.
+                        if (top > window.innerHeight / 2) { top = 0; }
+                        // 30: the padding under the plot.
+                        let footer = document.querySelector("footer").offsetHeight;
+                        let room = window.innerHeight - top - footer - 30;
+                        width = Math.floor(Math.min(area.clientWidth, room + 36));
+                        width = Math.max(320, Math.min(IMAGE_WIDTHS.large, width));
+                    }
+                    return { "width": width, "height": width - 36 };
+                }
+
                 /* Validate input and add central submit event listener */
 
                 form.addEventListener("submit", 
                 function(event) {
-                    document.getElementById("range1name").innerHTML = form.elements.var1.value;
-                    document.getElementById("range2name").innerHTML = form.elements.var2.value;
+                    event.preventDefault();
+                    document.getElementById("range1name").textContent = form.elements.var1.value;
+                    document.getElementById("range2name").textContent = form.elements.var2.value;
                     let var1 = form.elements.var1.value;
                     let var2 = form.elements.var2.value;
                     let expr1 = form.elements.expr1.value;
@@ -602,18 +656,7 @@
                     let ymin = Number(form.elements.ymin.value);
                     let ymax = Number(form.elements.ymax.value);
 
-                    // Take care of image size
-                    if (form.elements.imsize[0].checked) {
-                        portraitElem.width = 672;
-                        portraitElem.height = 636;
-                    } else if (form.elements.imsize[1].checked) {
-                        portraitElem.width = 872;
-                        portraitElem.height = 836;
-                    } else {
-                        portraitElem.width = 1272;
-                        portraitElem.height = 1236;
-                    }
-                    
+                    let size = image_size(form.elements.imsize.value);
 
                     try {
                         formOK = false; // until proven otherwise
@@ -667,23 +710,37 @@
                             expr2,
                             { "xmin": xmin, "xmax": xmax, "ymin": ymin, "ymax": ymax },
                             form.elements.sysname.value,
-                            { "nullclines": form.elements.nullclines.checked }
+                            { "nullclines": form.elements.nullclines.checked,
+                              "size": size }
                         );
+                        portraitElem.classList.toggle("fit",
+                            form.elements.imsize.value === "fit");
+                        portraitElem.classList.remove("stale");
                         formOK = true;
                     }
                     catch( err ) {
+                        // The old picture no longer belongs to the form.
+                        portraitElem.classList.add("stale");
                         if (typeof err !== "string") {
                             throw err;
                         }
                         write_out(err);
+                        textOutElem.classList.add("error");
                     }
 
-                    event.preventDefault(); 
                 });
-            </script>
-            
-        </div>
 
-        <footer>Last updated 2026-12-14 Christian Henriksen</footer>
+                // Show the example system at once instead of an empty frame.
+                // Not before the page is complete: "fit" measures the layout.
+                document.addEventListener("DOMContentLoaded",
+                function() { form.requestSubmit(); });
+            </script>
+        </main>
+
+        <footer>
+            <span>Coding: Christian Henriksen</span>
+            <span>Style advice: Mipsi</span>
+            <span>Last updated 2026-12-25</span>
+        </footer>
     </body>
 </html>
